@@ -10,10 +10,8 @@ const server = http.createServer(app);
 const io = new Server(server, { cors: { origin: "*" } });
 
 app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
 app.use(rateLimit({ windowMs: 60 * 1000, max: 100 }));
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "EthioBingo@2026";
 const MONGO_URI = process.env.MONGO_URI || "";
 let APK_DOWNLOAD_URL = process.env.APK_URL || "#";
 
@@ -26,19 +24,9 @@ if (MONGO_URI) {
 const User = mongoose.model('User', new mongoose.Schema({
   phone: { type: String, unique: true, required: true },
   passwordHash: { type: String, required: true },
-  balance: { type: Number, default: 0 }
+  coins: { type: Number, default: 100 } // አዲስ ተጫዋች 100 ነፃ ኮይን ያገኛል
 }));
 
-const Transaction = mongoose.model('Transaction', new mongoose.Schema({
-  phone: String,
-  type: String,
-  amount: Number,
-  reference: String,
-  status: { type: String, default: 'PENDING' },
-  createdAt: { type: Date, default: Date.now }
-}));
-
-let adminTotalProfit = 0;
 let rooms = {
   10: { players: {}, calledNumbers: [], isRunning: false, pot: 0 },
   50: { players: {}, calledNumbers: [], isRunning: false, pot: 0 },
@@ -86,84 +74,22 @@ function startRoomLoop(bet) {
   }, 3000);
 }
 
+// ለመላ ኢትዮጵያ ማውረጃ ድረ-ገጽ
 app.get('/', (req, res) => {
   res.send(`
     <html lang="am">
     <head><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>ኢትዮ ቢንጎ (Ethio Bingo)</title></head>
     <body style="font-family:sans-serif;text-align:center;background:#0D3B1E;color:white;padding:40px 20px;">
-      <div style="max-width:450px;margin:auto;background:#14532D;padding:30px;border-radius:16px;box-shadow:0 4px 15px rgba(0,0,0,0.4);">
-        <h1 style="color:#FFC107;margin-bottom:5px;">🎲 ኢትዮ ቢንጎ</h1>
-        <p style="color:#E0E0E0;font-size:15px;">በመላ ኢትዮጵያ በቀጥታ የሚጫወቱት አስደሳች የቢንጎ ጨዋታ!</p>
-        <hr style="border-color:#2E7D32;margin:20px 0;"/>
-        <p style="font-size:14px;">✅ ፈጣን የቴሌብር ገቢ እና ወጪ<br>✅ 10 ብር፣ 50 ብር እና 100 ብር ክፍሎች<br>✅ ከሃከር የተጠበቀ ሲስተም</p>
+      <div style="max-width:450px;margin:auto;background:#14532D;padding:30px;border-radius:16px;">
+        <h1 style="color:#FFC107;">🎲 ኢትዮ ቢንጎ</h1>
+        <p style="font-size:16px;">በነፃ ነጥብ (Free Coins) ከጓደኞችዎ ጋር በቀጥታ የሚጫወቱት አስደሳች የቢንጎ ጨዋታ!</p>
+        <p>✅ ሲመዘገቡ 100 ነፃ ኮይን ስጦታ<br>✅ 10፣ 50 እና 100 ኮይን ክፍሎች</p>
         <br>
-        <a href="${APK_DOWNLOAD_URL}" style="display:inline-block;background:#FFC107;color:black;padding:16px 32px;font-size:18px;font-weight:bold;text-decoration:none;border-radius:12px;">📲 አፑን ያውርዱ (Download APK)</a>
+        <a href="${APK_DOWNLOAD_URL}" style="display:inline-block;background:#FFC107;color:black;padding:16px 32px;font-size:18px;font-weight:bold;text-decoration:none;border-radius:12px;">📲 አፑን በነፃ ያውርዱ (Download APK)</a>
       </div>
     </body>
     </html>
   `);
-});
-
-app.get('/admin', async (req, res) => {
-  if (req.query.pass !== ADMIN_PASSWORD) {
-    return res.send(`
-      <body style="font-family:sans-serif;text-align:center;padding:50px;background:#1b5e20;color:white;">
-        <h2>🔒 ኢትዮ ቢንጎ - የአስተዳዳሪ መግቢያ</h2>
-        <form method="GET" action="/admin">
-          <input type="password" name="pass" placeholder="የአስተዳዳሪ ሚስጥር ቃል" style="padding:12px;font-size:16px;border-radius:8px;border:none;" required/>
-          <br><br>
-          <button type="submit" style="padding:12px 24px;font-size:16px;background:#ffb300;border:none;border-radius:8px;font-weight:bold;">ግባ</button>
-        </form>
-      </body>
-    `);
-  }
-
-  let txs = await Transaction.find().sort({ createdAt: -1 }).limit(30);
-  let usersCount = await User.countDocuments();
-  let rows = txs.map(t => `
-    <tr style="border-bottom:1px solid #ddd;">
-      <td>${t.phone}</td>
-      <td><b>${t.type}</b></td>
-      <td>${t.amount} ብር</td>
-      <td>${t.reference}</td>
-      <td>${t.status}</td>
-      <td>
-        ${t.status === 'PENDING' ? `
-          <form method="POST" action="/admin/approve?pass=${ADMIN_PASSWORD}" style="display:inline;">
-            <input type="hidden" name="id" value="${t._id}"/>
-            <button style="background:green;color:white;border:none;padding:6px 10px;border-radius:4px;">አጽድቅ</button>
-          </form>
-        ` : '✅'}
-      </td>
-    </tr>
-  `).join('');
-
-  res.send(`
-    <body style="font-family:sans-serif;padding:20px;background:#f4f6f8;">
-      <div style="background:#1b5e20;color:white;padding:20px;border-radius:12px;">
-        <h2>👑 ኢትዮ ቢንጎ - የቢዝነስ መቆጣጠሪያ (Admin)</h2>
-        <h3>💰 ጠቅላላ ትርፍ (20%): ${adminTotalProfit.toFixed(2)} ብር | 👥 ተጫዋቾች: ${usersCount}</h3>
-      </div>
-      <h3>📋 የገቢ (Deposit) እና ወጪ (Withdraw) ጥያቄዎች</h3>
-      <table style="width:100%;background:white;border-collapse:collapse;text-align:left;">
-        <tr style="background:#e8f5e9;"><th>ስልክ</th><th>አይነት</th><th>መጠን</th><th>ማጣቀሻ (Ref)</th><th>ሁኔታ</th><th>እርምጃ</th></tr>
-        ${rows || '<tr><td colspan="6" style="padding:15px;">እስካሁን ምንም ጥያቄ የለም</td></tr>'}
-      </table>
-    </body>
-  `);
-});
-
-app.post('/admin/approve', async (req, res) => {
-  if (req.query.pass !== ADMIN_PASSWORD) return res.status(403).send('Unauthorized');
-  let tx = await Transaction.findById(req.body.id);
-  if (tx && tx.status === 'PENDING') {
-    tx.status = 'APPROVED';
-    await tx.save();
-    if (tx.type === 'DEPOSIT') {
-      await User.findOneAndUpdate({ phone: tx.phone }, { $inc: { balance: tx.amount } });
-    }
-  }
-  res.redirect(`/admin?pass=${ADMIN_PASSWORD}`);
 });
 
 io.on('connection', (socket) => {
@@ -172,30 +98,26 @@ io.on('connection', (socket) => {
       let user = await User.findOne({ phone });
       if (!user) {
         const hash = await bcrypt.hash(password, 10);
-        user = await User.create({ phone, passwordHash: hash, balance: 0 });
+        user = await User.create({ phone, passwordHash: hash, coins: 100 });
       } else {
         const isMatch = await bcrypt.compare(password, user.passwordHash);
         if (!isMatch) return socket.emit('auth_error', '❌ የተሳሳተ የይለፍ ቃል (Password)!');
       }
       socket.phone = phone;
-      socket.emit('auth_success', { phone: user.phone, balance: user.balance });
+      socket.emit('auth_success', { phone: user.phone, coins: user.coins });
     } catch (e) {
       socket.emit('auth_error', 'የመግቢያ ስህተት ተፈጥሯል።');
     }
   });
 
-  socket.on('wallet_request', async ({ phone, type, amount, reference }) => {
-    amount = Number(amount);
-    if (amount <= 0 || !socket.phone) return;
-    if (type === 'WITHDRAW') {
-      let user = await User.findOne({ phone });
-      if (!user || user.balance < amount) return socket.emit('error_msg', 'በቂ ቀሪ ሂሳብ የለዎትም!');
-      user.balance -= amount;
-      await user.save();
-      socket.emit('balance_update', user.balance);
+  // ማስታወቂያ (AdMob Video) ሲታይ +50 ነፃ ኮይን መስጠት
+  socket.on('ad_reward', async () => {
+    if (!socket.phone) return;
+    let user = await User.findOneAndUpdate({ phone: socket.phone }, { $inc: { coins: 50 } }, { new: true });
+    if (user) {
+      socket.emit('coins_update', user.coins);
+      socket.emit('info_msg', '🎉 እንኳን ደስ አለዎት! +50 ነፃ ኮይን አግኝተዋል!');
     }
-    await Transaction.create({ phone, type, amount, reference });
-    socket.emit('info_msg', 'ጥያቄዎ ለአስተዳዳሪ ተልኳል!');
   });
 
   socket.on('join_room', async (bet) => {
@@ -203,11 +125,11 @@ io.on('connection', (socket) => {
     let phone = socket.phone;
     if (!room || !phone) return;
     let user = await User.findOne({ phone });
-    if (!user || user.balance < bet) return socket.emit('error_msg', 'በቂ ቀሪ ሂሳብ የለዎትም!');
+    if (!user || user.coins < bet) return socket.emit('error_msg', 'በቂ ኮይን የለዎትም! ከላይ ቪዲዮ አይተው ነፃ ኮይን ያግኙ።');
 
-    user.balance -= bet;
+    user.coins -= bet;
     await user.save();
-    socket.emit('balance_update', user.balance);
+    socket.emit('coins_update', user.coins);
     socket.join(`room_${bet}`);
 
     let serverBoard = generateServerBoard();
@@ -226,10 +148,9 @@ io.on('connection', (socket) => {
 
     if (verifyWinOnServer(player.board, room.calledNumbers)) {
       room.isRunning = false;
-      let winnerPrize = room.pot * 0.80;
-      adminTotalProfit += room.pot * 0.20;
-      let u = await User.findOneAndUpdate({ phone: player.phone }, { $inc: { balance: winnerPrize } }, { new: true });
-      socket.emit('balance_update', u.balance);
+      let winnerPrize = room.pot;
+      let u = await User.findOneAndUpdate({ phone: player.phone }, { $inc: { coins: winnerPrize } }, { new: true });
+      socket.emit('coins_update', u.coins);
       io.to(`room_${bet}`).emit('winner_announced', { winner: player.phone, prize: winnerPrize });
       room.pot = 0;
       room.players = {};
@@ -240,4 +161,4 @@ io.on('connection', (socket) => {
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`Server running on ${PORT}`));
+server.listen(PORT, () => console.log(`Free Coins Bingo Server on ${PORT}`));
